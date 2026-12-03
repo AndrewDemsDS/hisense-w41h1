@@ -32,6 +32,8 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 - Builds with ESPHome 2026.11.1 (was 2026.11.0).
 
+- Builds with ESPHome 2026.11.2 (was 2026.11.1).
+
 ## 2.1.0 - 2026-11-16
 
 - New entity: Power correction factor (number, config, 0.5 to 4, default 1.0, kept across
