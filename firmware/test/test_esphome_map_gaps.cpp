@@ -1168,7 +1168,7 @@ static void test_power_limit() {
   r = H::power_reading(0, 228, limit);
   CHECK(r.power_w == 0.0f && r.current_a == 0.0f, "a unit at rest reads 0 W and 0 A, not unknown");
   r = H::power_reading(20, 0, limit);
-  CHECK(r.power_w == 1660.0f && r.current_a == 0.0f, "voltage unknown: power is still a reading, current 0");
+  CHECK(r.power_w == 1660.0f && unknown(r.current_a), "voltage unknown: power is still a reading, current unknown");
 
   r = H::power_reading(34, 228, limit);
   CHECK(r.power_w == 4797.4f && !unknown(r.current_a), "raw 34 (4797.4 W) is the last reading under 5 kW");
