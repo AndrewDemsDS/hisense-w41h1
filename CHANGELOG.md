@@ -34,6 +34,10 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 - Builds with ESPHome 2026.11.2 (was 2026.11.1).
 
+- `hisense_ac.set_setup_indicator` is registered with ESPHome's `register_apply_action`
+  (in every release since 2026.10.0) instead of its own C++ action class. Same options, same
+  validation, same effect. Upstream readiness item from issue 192.
+
 ## 2.1.0 - 2026-11-16
 
 - New entity: Power correction factor (number, config, 0.5 to 4, default 1.0, kept across

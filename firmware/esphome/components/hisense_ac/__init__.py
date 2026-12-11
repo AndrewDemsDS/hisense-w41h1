@@ -24,9 +24,8 @@ from esphome.const import (
     CONF_STATE,
     CONF_UART_ID,
 )
-from esphome.core import ID
 import esphome.final_validate as fv
-from esphome.types import ConfigFragmentType, ConfigType, TemplateArgsType
+from esphome.types import ConfigFragmentType, ConfigType
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,9 +36,6 @@ DOMAIN = "hisense_ac"
 hisense_ac_ns = cg.esphome_ns.namespace("hisense_ac")
 HisenseAC = hisense_ac_ns.class_("HisenseAC", cg.Component, uart.UARTDevice)
 StatusListener = hisense_ac_ns.class_("StatusListener")
-SetSetupIndicatorAction = hisense_ac_ns.class_(
-    "SetSetupIndicatorAction", automation.Action
-)
 
 CONF_HISENSE_AC_ID = "hisense_ac_id"
 CONF_DE_PIN = "de_pin"
@@ -197,19 +193,8 @@ def _setup_indicator_schema(value: ConfigFragmentType) -> ConfigType:
     return _SET_SETUP_INDICATOR_SCHEMA(value)
 
 
-@automation.register_action(
+automation.register_apply_action(
     "hisense_ac.set_setup_indicator",
-    SetSetupIndicatorAction,
     _setup_indicator_schema,
-    synchronous=True,
+    automation.ApplyField(CONF_STATE, "set_setup_indicator", cg.bool_),
 )
-async def hisense_ac_set_setup_indicator_to_code(
-    config: ConfigType,
-    action_id: ID,
-    template_arg: cg.TemplateArguments,
-    args: TemplateArgsType,
-) -> cg.MockObj:
-    var = cg.new_Pvariable(action_id, template_arg)
-    await cg.register_parented(var, config[CONF_ID])
-    cg.add(var.set_state(await cg.templatable(config[CONF_STATE], args, cg.bool_)))
-    return var
