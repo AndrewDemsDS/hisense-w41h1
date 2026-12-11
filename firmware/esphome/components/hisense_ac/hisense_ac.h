@@ -251,11 +251,4 @@ class HisenseAC final : public Component,
 #endif
 };
 
-template<typename... Ts> class SetSetupIndicatorAction final : public Action<Ts...>, public Parented<HisenseAC> {
- public:
-  TEMPLATABLE_VALUE(bool, state)
-
-  void play(const Ts &...x) override { this->parent_->set_setup_indicator(this->state_.value(x...)); }
-};
-
 }  // namespace esphome::hisense_ac
