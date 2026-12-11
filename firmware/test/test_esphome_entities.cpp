@@ -206,6 +206,26 @@ static void test_plan_setpoint() {
   p = H::climate_plan(both, running());
   CHECK(p.send_combined && p.fields == H::CONFIRM_MODE && (p.refused & H::CLIMATE_REFUSED_SETPOINT) != 0,
         "cool to dry with a setpoint: the mode goes, the setpoint is refused");
+  // Dry carries no fan speed on the wire: a fan asked for in dry is refused, not shown and lost.
+  H::ClimateRequest fan_hi;
+  fan_hi.has_fan = true;
+  fan_hi.fan = H::CLIMATE_FAN_HIGH_VALUE;
+  p = H::climate_plan(fan_hi, dry);
+  CHECK(p.refused == H::CLIMATE_REFUSED_FAN_DRY && !p.send_combined && p.fan_index == -1 && p.fields == 0,
+        "in dry: a fan speed is refused, nothing is sent or shown");
+  fan_hi.custom_fan = "medium_low";
+  p = H::climate_plan(fan_hi, dry);
+  CHECK(p.refused == H::CLIMATE_REFUSED_FAN_DRY && p.fan_index == -1, "a custom step too");
+  fan_hi.custom_fan = nullptr;
+  fan_hi.has_mode = true;
+  fan_hi.mode = H::CLIMATE_MODE_DRY_VALUE;
+  p = H::climate_plan(fan_hi, running());
+  CHECK(p.send_combined && p.fields == H::CONFIRM_MODE && p.refused == H::CLIMATE_REFUSED_FAN_DRY && p.fan_index == -1,
+        "cool to dry with a fan: the mode goes, the fan is refused");
+  fan_hi.mode = H::CLIMATE_MODE_COOL_VALUE;
+  p = H::climate_plan(fan_hi, dry);
+  CHECK(p.refused == 0 && p.fields == (H::CONFIRM_MODE | H::CONFIRM_FAN) && p.fan_index >= 0,
+        "dry to cool with a fan: both go");
   // A unit that is off and stays off: the value still goes into the frame, for the mode change
   // that may follow.
   H::ClimateContext off = running();

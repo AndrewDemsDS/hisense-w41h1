@@ -144,6 +144,9 @@ void HisenseClimate::control(const climate::ClimateCall &call) {
   if ((plan.refused & CLIMATE_REFUSED_FAN) != 0) {
     ESP_LOGW(TAG, "Fan change refused: turbo, quiet or sleep is holding the fan speed");
   }
+  if ((plan.refused & CLIMATE_REFUSED_FAN_DRY) != 0) {
+    ESP_LOGW(TAG, "Fan change refused: the unit takes no fan speed in dry");
+  }
   if ((plan.refused & CLIMATE_REFUSED_PRESET) != 0) {
     ESP_LOGW(TAG, "Unsupported preset requested");
   }
