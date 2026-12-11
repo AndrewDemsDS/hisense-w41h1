@@ -11,6 +11,10 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 ## Unreleased
 
+- Behaviour change, bus: frames still in the transmit queue when the link is lost are dropped
+  with the commands behind them. Until now the hub dropped the commands and logged them as not
+  sent again, while up to eight queued frames stayed and went out once the unit answered again,
+  possibly minutes later and over a change made with the remote.
 - New entities in `packages/hisense-ac.yaml`: Fault detail (text sensor, diagnostic), Protection
   active (binary sensor) and Fault over temperature (the existing `fault_over_temp` option,
   disabled in Home Assistant by default like the other per-bit faults). Fault detail says which
