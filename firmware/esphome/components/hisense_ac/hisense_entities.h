@@ -74,7 +74,7 @@ struct ClimatePlan {
   bool show_mode{false};
   uint8_t mode{CLIMATE_MODE_OFF_VALUE};
   bool show_target{false};
-  int8_t target_c{0};
+  float target_c{0.0f};
   int8_t fan_index{-1};  // ladder index as published (quiet shows as low), or -1
   bool show_swing{false};
   uint8_t swing{CLIMATE_SWING_OFF_VALUE};
@@ -146,7 +146,7 @@ inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &
       p.refused |= CLIMATE_REFUSED_SETPOINT;
     } else {
       // The A/C reads byte 19 in its panel's unit, so an F panel needs the value in F.
-      p.target_c = static_cast<int8_t>(setpoint_to_cmd(static_cast<int>(lroundf(rq.target_c)), ctx.panel_f, &p.cmd));
+      p.target_c = setpoint_request_to_cmd(rq.target_c, ctx.panel_f, &p.cmd);
       p.show_target = true;
       p.send_combined = true;
       p.fields |= CONFIRM_SETPOINT;
@@ -209,7 +209,7 @@ struct ClimateView {
   bool controls{false};
   bool mode_known{false};  // false for a mode value with no meaning: the mode shown is kept
   uint8_t mode{CLIMATE_MODE_OFF_VALUE};
-  int8_t target_c{0};
+  float target_c{0.0f};
   uint8_t swing{CLIMATE_SWING_OFF_VALUE};
   uint8_t fan_index{FAN_INDEX_AUTO};  // as published: quiet shows as low
   // A preset can take several paced frames (~10 s apart). Until the last one has landed and been
@@ -235,7 +235,7 @@ inline ClimateView climate_view_from_status(const AcState &st, bool holdoff, boo
       v.mode_known = true;
       v.mode = hisense_mode_to_climate(mode);
     }
-    v.target_c = st.setpoint_c;
+    v.target_c = status_setpoint_shown(st);
     v.swing = climate_swing(st.vswing_on, st.hswing_on);
     v.fan_index = fan_published_index(fan_raw_to_index(st.fan_raw));
   }

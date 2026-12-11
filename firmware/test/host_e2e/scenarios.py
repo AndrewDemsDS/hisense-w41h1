@@ -473,15 +473,27 @@ async def fahrenheit(ctx):
 
     unit.on_command = panel
     node = await ctx.node(unit)
-    r.equal((node.climate.target_temperature, node.climate.current_temperature), (24.0, 27.0),
-            "75 F and 81 F on the wire show as 24 and 27 C")
+
+    def as_f(c):
+        return round(c * 9 / 5 + 32)
+
+    r.equal((as_f(node.climate.target_temperature), node.climate.current_temperature), (75, 27.0),
+            "75 F and 81 F on the wire: the target is 75 F exactly (23.9 C), the room 27 C")
     want = bytearray(combined_frame("cool", 24))
     want[19] = 72 * 2 + 1  # 22 C is 71.6 F, sent as 72
     await act_and_expect(ctx, node, "target 22 C", lambda: node.climate_command(target_temperature=22.0),
-                         unstuff(seal(want)), lambda: node.climate.target_temperature == 22.0)
+                         unstuff(seal(want)), lambda: as_f(node.climate.target_temperature) == 72)
     await asyncio.sleep(5.5)
-    r.equal(node.climate.target_temperature, 22.0, "72 F read back is 22 C: the entity stays on 22")
+    r.equal(as_f(node.climate.target_temperature), 72, "72 F read back: the entity shows 72 F (22.2 C)")
     r.equal(len(command_frames(node)), 1, "and the command was not sent again")
+    # 62 F, as Home Assistant sends it for an F user: 16.67 C. Rounded to whole Celsius first, this
+    # went out as 63 F.
+    want[19] = 62 * 2 + 1
+    await act_and_expect(ctx, node, "target 62 F (16.67 C)",
+                         lambda: node.climate_command(target_temperature=(62 - 32) * 5 / 9),
+                         unstuff(seal(want)), lambda: as_f(node.climate.target_temperature) == 62)
+    await asyncio.sleep(5.5)
+    r.equal(as_f(node.climate.target_temperature), 62, "62 F read back: still 62 F")
     await expect_counters(ctx, node, {"command_retries": 0, "failed_commands": 0}, "no retries, no failed command")
 
 
