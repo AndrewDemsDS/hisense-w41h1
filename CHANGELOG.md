@@ -11,6 +11,8 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-12
+
 - Behaviour change, climate: a call that switches the unit off and carries a setpoint (a scene
   that restores "off at 24", or `climate.set_temperature` with `hvac_mode: off`) now sends the
   power-off frame and then the setpoint in a combined frame with no power bits. Until now the
@@ -29,7 +31,8 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 - `wifi_setup_mode` validation:
   - A `timeout` that is not shorter than `api: reboot_timeout` (15 min by default) is refused.
     Until now `timeout: 30min` validated and the hotspot closed after about 15 min, when the API
-    restarted the node because no client could reach it.
+    restarted the node because no client could reach it. A node with such a timeout fails
+    validation after the update: shorten it, or raise `api: reboot_timeout` above it.
   - Only a hidden first network switches off setup mode on demand, since only that one is
     connected to without a scan. A later hidden network no longer turns it off.
   - A first network given by BSSID alone validates with a warning (setup mode on demand is off,
@@ -61,15 +64,10 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
   stock name, `fault_byte40_0x04` to `fault_byte66_0x01`.
 - The `A/C reports a fault` log line names the faults and prints the four raw bytes, and is
   logged again when the set bits change, also between two bits that have no name.
-- Builds with ESPHome 2026.11.0 (was 2026.10.2).
+- Builds with ESPHome 2026.11.2 (was 2026.10.2).
 - `hisense_ac` switch platform: `CONF_ECO` comes from `esphome.components.const` when ESPHome
   has it there and stays a local constant until then. ESPHome 2026.11.0 has two other components
   that define it, and its `ci-custom.py` rejects a third copy. No change to options or entities.
-
-- Builds with ESPHome 2026.11.1 (was 2026.11.0).
-
-- Builds with ESPHome 2026.11.2 (was 2026.11.1).
-
 - `hisense_ac.set_setup_indicator` is registered with ESPHome's `register_apply_action`
   (in every release since 2026.10.0) instead of its own C++ action class. Same options, same
   validation, same effect. Upstream readiness item from issue 192.
