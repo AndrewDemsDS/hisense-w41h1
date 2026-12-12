@@ -11,6 +11,10 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 ## Unreleased
 
+## 2.2.1 - 2026-12-12
+
+- Builds with ESPHome 2026.11.3 (was 2026.11.2). No change to options or entities.
+
 ## 2.2.0 - 2026-12-12
 
 - Behaviour change, climate: a call that switches the unit off and carries a setpoint (a scene
@@ -71,8 +75,6 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 - `hisense_ac.set_setup_indicator` is registered with ESPHome's `register_apply_action`
   (in every release since 2026.10.0) instead of its own C++ action class. Same options, same
   validation, same effect. Upstream readiness item from issue 192.
-
-- Builds with ESPHome 2026.11.3 (was 2026.11.2).
 
 ## 2.1.0 - 2026-11-16
 
