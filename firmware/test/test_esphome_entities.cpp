@@ -86,18 +86,41 @@ static void test_plan_power() {
   H::ClimateRequest off;
   off.has_mode = true;
   off.mode = H::CLIMATE_MODE_OFF_VALUE;
-  off.has_target = true;  // dropped: a combined frame does nothing on a unit that is off
-  off.target_c = 28;
-  off.has_preset = true;
+  off.has_preset = true;  // dropped: nothing shows that an off unit takes one
   off.preset = H::CLIMATE_PRESET_ECO_VALUE;
+  off.has_fan = true;  // dropped too, for the same reason
+  off.fan = H::CLIMATE_FAN_HIGH_VALUE;
   H::ClimatePlan p = H::climate_plan(off, running());
-  CHECK(p.power_off && !p.send_combined && p.preset == -1 && !p.mute_on && p.refused == 0,
-        "off is the power frame alone, whatever else the call carried");
+  CHECK(p.power_off && !p.send_combined && p.preset == -1 && !p.mute_on && p.fan_index == -1 && p.refused == 0,
+        "off is the power frame alone when the call carries no setpoint");
   CHECK(p.show_mode && p.mode == H::CLIMATE_MODE_OFF_VALUE && !p.show_target, "and the entity shows off");
+
+  // Issue 263: an off unit takes a setpoint (seen on a unit 2026-12-11), so off with a setpoint is
+  // the power frame and then a combined frame that carries the setpoint and no power bits.
+  off.has_target = true;
+  off.target_c = 28;
+  p = H::climate_plan(off, running());
+  CHECK(p.power_off && p.send_combined && !p.power_on && p.fields == H::CONFIRM_SETPOINT && p.refused == 0,
+        "off with a setpoint: the power frame, then the setpoint in a combined frame");
+  CHECK(p.cmd.setpoint == 28 && p.cmd.mode == running().shadow.mode && p.cmd.fan == running().shadow.fan,
+        "the combined frame is the shadow with the setpoint in it, nothing else of the call");
+  CHECK(p.show_target && p.target_c == 28 && p.show_mode && p.mode == H::CLIMATE_MODE_OFF_VALUE && p.preset == -1 &&
+            p.fan_index == -1,
+        "the entity shows off at 28, and the fan and preset of the call are still dropped");
+  H::ClimateContext f_panel = running();
+  f_panel.panel_f = true;
+  p = H::climate_plan(off, f_panel);
+  CHECK(p.send_combined && p.cmd.fahrenheit && p.cmd.setpoint == 82 && p.target_c == (82.0f - 32.0f) * 5.0f / 9.0f,
+        "an F panel gets the setpoint in F, and the entity shows that F step");
 
   H::ClimateContext boot;  // no status frame yet
   p = H::climate_plan(off, boot);
-  CHECK(p.power_off && p.refused == 0, "off goes out before the first status: it needs no shadow");
+  CHECK(p.power_off && !p.send_combined && !p.show_target && p.refused == H::CLIMATE_REFUSED_NO_STATUS,
+        "off goes out before the first status: it needs no shadow, but the setpoint does");
+  off.has_target = false;
+  p = H::climate_plan(off, boot);
+  CHECK(p.power_off && p.refused == 0, "and off alone is refused nothing");
+  off.has_target = true;
   H::ClimateRequest cool;
   cool.has_mode = true;
   cool.mode = H::CLIMATE_MODE_COOL_VALUE;
@@ -175,6 +198,24 @@ static void test_plan_setpoint() {
   rq.target_c = 25;
   p = H::climate_plan(rq, c);
   CHECK(p.cmd.fahrenheit && p.cmd.setpoint == 77 && p.target_c == 25, "F panel: the frame carries 77 F, shown as 25 C");
+  // Home Assistant sends an F user's choice as Celsius with a fraction (62 F is 16.67 C). Rounded to
+  // whole Celsius first, 13 of the 30 values came out one degree off. Every F value goes out as
+  // itself, and is shown as the Celsius value that converts back to it.
+  int off_by = 0;
+  for (int f = H::SETPOINT_MIN_F; f <= H::SETPOINT_MAX_F; f++) {
+    rq.target_c = (f - 32) * 5.0f / 9.0f;
+    p = H::climate_plan(rq, c);
+    if (!(p.cmd.fahrenheit && p.cmd.setpoint == f && lroundf(p.target_c * 9.0f / 5.0f + 32.0f) == f))
+      off_by++;
+  }
+  CHECK(off_by == 0, "F panel: all 30 values from 61 to 90 F go out as asked (%d do not)", off_by);
+  rq.target_c = 10;
+  p = H::climate_plan(rq, c);
+  CHECK(p.cmd.setpoint == H::SETPOINT_MIN_F, "F panel, below the range: 61 F");
+  rq.target_c = 40;
+  p = H::climate_plan(rq, c);
+  CHECK(p.cmd.setpoint == H::SETPOINT_MAX_F, "F panel, above the range: 90 F");
+  c.panel_f = false;
 
   // The unit keeps its own setpoint outside cool and heat.
   for (int mode = 0; mode <= H::MODE_AUTO; mode++) {
@@ -372,6 +413,21 @@ static void test_view() {
   H::ClimateView v = H::climate_view_from_status(st, false, false, ALL);
   CHECK(v.current_c == 23 && v.action == H::CLIMATE_ACTION_HEATING_VALUE, "telemetry: 23 C, heating");
   CHECK(v.controls && v.mode_known && v.mode == H::CLIMATE_MODE_HEAT_VALUE && v.target_c == 22, "heat at 22");
+  {
+    // An F panel: the target is the panel's own value in Celsius, not rounded to whole degrees, so
+    // Home Assistant shows the F value the panel shows.
+    int wrong = 0;
+    for (int f = H::SETPOINT_MIN_F; f <= H::SETPOINT_MAX_F; f++) {
+      H::AcState fs = st;
+      fs.temp_unit_f = true;
+      fs.setpoint_raw = static_cast<uint8_t>(f);
+      fs.setpoint_c = H::f_to_c(f);
+      const H::ClimateView fv = H::climate_view_from_status(fs, false, false, ALL);
+      if (lroundf(fv.target_c * 9.0f / 5.0f + 32.0f) != f)
+        wrong++;
+    }
+    CHECK(wrong == 0, "F panel: every value from 61 to 90 F is shown as itself (%d are not)", wrong);
+  }
   CHECK(v.swing == H::CLIMATE_SWING_VERTICAL_VALUE && v.fan_index == 4, "vertical swing, medium fan");
   CHECK(v.preset_known && v.preset == H::PRESET_ECO, "preset eco");
 

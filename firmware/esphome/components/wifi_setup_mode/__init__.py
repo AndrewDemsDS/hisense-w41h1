@@ -25,6 +25,7 @@ from esphome.const import (
     CONF_ID,
     CONF_NETWORKS,
     CONF_PASSWORD,
+    CONF_REBOOT_TIMEOUT,
     CONF_SSID,
     CONF_TIMEOUT,
     CONF_WIFI,
@@ -80,11 +81,16 @@ def _on_demand_unavailable(wifi_conf):
         return "no network is configured, so the hotspot is open whenever nothing is connected"
     if wifi_conf.get(CONF_FAST_CONNECT, {}).get(CONF_ENABLED):
         return "with fast_connect the node is back on its network before the hotspot is up"
-    if any(network.get(CONF_HIDDEN) for network in networks):
+    # Only the first network: ESPHome connects without a scan when networks[0] is hidden
+    # (went_through_explicit_hidden_phase_ in wifi_component.cpp). A later hidden network is
+    # tried after the scan, by then the placeholder is in place.
+    if networks[0].get(CONF_HIDDEN):
         return (
-            "a network marked hidden is connected to without a scan, so the node is back on it "
-            "before the hotspot is up"
+            "a first network marked hidden is connected to without a scan, so the node is back "
+            "on it before the hotspot is up"
         )
+    if CONF_SSID not in networks[0]:
+        return "the first network has no ssid, so it cannot be put back as a name and a password"
     if any(CONF_EAP in network for network in networks):
         return "an enterprise login cannot be put back as a name and a password"
     return None
@@ -97,6 +103,18 @@ def _final_validate(config):
             "wifi_setup_mode opens the node's hotspot, and this configuration has none: add "
             "`ap:` under `wifi:`."
         )
+    # The API restarts a node that no client has reached for reboot_timeout (15 min by default),
+    # and none can while the hotspot is open: a longer timeout would end there.
+    api_conf = fv.full_config.get().get("api")
+    if api_conf is not None:
+        reboot = api_conf.get(CONF_REBOOT_TIMEOUT)
+        if reboot is not None and reboot.total_milliseconds and config[CONF_TIMEOUT] >= reboot:
+            raise cv.Invalid(
+                f"wifi_setup_mode timeout ({config[CONF_TIMEOUT]}) must be shorter than the API's "
+                f"reboot_timeout ({reboot}): no client can reach the node while the hotspot is "
+                "open, so the API restarts it first. Raise `reboot_timeout:` under `api:`, or set "
+                "it to 0s."
+            )
     if (reason := _on_demand_unavailable(wifi_conf)) and wifi_conf.get(CONF_NETWORKS):
         _LOGGER.warning(
             "wifi_setup_mode cannot open the hotspot on demand with this Wi-Fi configuration: "
@@ -119,7 +137,7 @@ async def to_code(config):
     wifi_conf = CORE.config[CONF_WIFI]
     networks = wifi_conf.get(CONF_NETWORKS, [])
     cg.add(var.set_single_network(len(networks) <= 1))
-    if networks:
+    if networks and CONF_SSID in networks[0]:
         # The network to go back to when the node has not been connected in this boot. The
         # strings are in the image already, for the Wi-Fi component.
         first = networks[0]

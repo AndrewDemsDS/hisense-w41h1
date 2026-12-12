@@ -418,7 +418,7 @@ binary_sensor:
 |---|---|---|---|
 | `id` | ID | generated | |
 | `hisense_ac_id` | ID | the only hub | the hub whose panel shows "77" |
-| `timeout` | time | `10min` | how long the hotspot stays open before the node restarts onto the network it had. 30 s to 24 h |
+| `timeout` | time | `10min` | how long the hotspot stays open before the node restarts onto the network it had. 30 s to 24 h, and shorter than `api: reboot_timeout` (15 min by default): no client can reach the node while the hotspot is open, so the API would restart it first |
 
 | Action or condition | Does |
 |---|---|
@@ -428,9 +428,10 @@ binary_sensor:
 | `wifi_setup_mode.active` (condition) | true while "77" is on the panel |
 
 Validation: it needs `wifi:`, `captive_portal:` and `hisense_ac:`. A `wifi:` block without `ap:`
-is refused. Four Wi-Fi configurations validate with a warning, because the hotspot cannot be
-opened on demand with them: `fast_connect`, a network marked `hidden: true`, an enterprise
-login, or no network at all. See [the limits](#limits).
+is refused, and so is a `timeout` that is not shorter than `api: reboot_timeout`. Five Wi-Fi
+configurations validate with a warning, because the hotspot cannot be opened on demand with
+them: `fast_connect`, a first network marked `hidden: true`, a first network with no `ssid`
+(BSSID only), an enterprise login, or no network at all. See [the limits](#limits).
 
 ## Entities of the shipped node
 
@@ -611,7 +612,7 @@ the node had, as above.
   or several networks loses those until then. With several networks and the hotspot already
   open, nothing is written back at all (the node cannot tell a portal entry from its own move to
   the next network).
-- With `fast_connect: true`, a network marked `hidden: true`, an enterprise login, or no network
+- With `fast_connect: true`, a first network marked `hidden: true`, an enterprise login, or no network
   in the build at all, the hotspot cannot be opened on demand. The first two reconnect before
   the hotspot is up, an enterprise login cannot be written back, and without a network the
   hotspot is open anyway. `esphome config` says so with a warning, and on the node the gesture

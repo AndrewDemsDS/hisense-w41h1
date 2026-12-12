@@ -726,12 +726,22 @@ struct Rig {
   // Every accepted command has run its course: call when the queue has had time to drain.
   void audit_commands() {
     CHECK(bus.queued() == 0, "queue drained (%zu left)", bus.queued());
+    // A frame still queued at a link-lost edge is dropped without a final report; every other
+    // one runs its course. The scheduler counts the dropped ones.
+    uint32_t dropped = 0;
     for (auto &kv : tags) {
       const TagInfo &t = kv.second;
-      CHECK(t.sends >= 1 && t.sends <= H::COMMAND_SENDS_MAX, "command %u was sent %d times", kv.first, t.sends);
+      CHECK(t.sends <= H::COMMAND_SENDS_MAX, "command %u was sent %d times", kv.first, t.sends);
       CHECK(t.reports == t.sends, "command %u: %d sends, %d reports", kv.first, t.sends, t.reports);
-      CHECK(t.finals == 1, "command %u has %d final reports", kv.first, t.finals);
+      CHECK(t.finals <= 1, "command %u has %d final reports", kv.first, t.finals);
+      if (t.finals == 0) {
+        dropped++;
+      } else {
+        CHECK(t.sends >= 1, "command %u has a final report and was never sent", kv.first);
+      }
     }
+    CHECK(dropped == bus.dropped_frames(), "%u commands never finished, the scheduler dropped %u", dropped,
+          bus.dropped_frames());
   }
 };
 

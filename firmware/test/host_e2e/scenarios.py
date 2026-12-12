@@ -398,6 +398,33 @@ async def climate_modes(ctx):
     r.equal(node.climate.mode, Mode.COOL, "and the entity stays on cool")
 
 
+@scenario(20)
+async def climate_off_with_setpoint(ctx):
+    """Off with a setpoint in the same call (issue 263): the power frame, then the setpoint."""
+    r = ctx.r
+    node = await ctx.node()
+    unit = node.unit
+    cc = node.climate_command
+    mark = node.mark()
+    cc(mode=Mode.OFF, target_temperature=27.0, fan_mode=Fan.HIGH)
+    r.check(await node.wait(lambda: len(command_frames(node, mark)) >= 2, 3), "two frames go out")
+    got = command_frames(node, mark)
+    if len(got) >= 2:
+        r.frame(got[0], power_frame(False), "first the power frame")
+        r.frame(got[1], combined_frame("cool", 27), "then the setpoint in a combined frame, fan as it was")
+    r.check(await node.wait(lambda: node.climate.mode == Mode.OFF and node.climate.target_temperature == 27.0, 1.5),
+            "the entity shows off at 27 at once", repr(node.climate))
+    await asyncio.sleep(5.5)
+    r.equal((unit.power, unit.setpoint, unit.fan), (False, 27, "auto"), "the unit is off at 27, the fan untouched")
+    r.equal((node.climate.mode, node.climate.target_temperature), (Mode.OFF, 27.0),
+            "after the hold-off the status agrees: off, 27")
+    r.equal(len(command_frames(node, mark)), 2, "and nothing was sent again")
+    await expect_counters(ctx, node, {"command_retries": 0, "failed_commands": 0, "unanswered_commands": 0},
+                          "no retries, no failed command")
+    await act_and_expect(ctx, node, "cool from off comes back at 27", lambda: cc(mode=Mode.COOL),
+                         combined_frame("cool", 27, power_on=True), lambda: node.climate.mode == Mode.COOL)
+
+
 @scenario(30)
 async def climate_values(ctx):
     """Setpoint (rounding and limits), all seven fan steps, swing, several fields in one call."""
@@ -473,15 +500,27 @@ async def fahrenheit(ctx):
 
     unit.on_command = panel
     node = await ctx.node(unit)
-    r.equal((node.climate.target_temperature, node.climate.current_temperature), (24.0, 27.0),
-            "75 F and 81 F on the wire show as 24 and 27 C")
+
+    def as_f(c):
+        return round(c * 9 / 5 + 32)
+
+    r.equal((as_f(node.climate.target_temperature), node.climate.current_temperature), (75, 27.0),
+            "75 F and 81 F on the wire: the target is 75 F exactly (23.9 C), the room 27 C")
     want = bytearray(combined_frame("cool", 24))
     want[19] = 72 * 2 + 1  # 22 C is 71.6 F, sent as 72
     await act_and_expect(ctx, node, "target 22 C", lambda: node.climate_command(target_temperature=22.0),
-                         unstuff(seal(want)), lambda: node.climate.target_temperature == 22.0)
+                         unstuff(seal(want)), lambda: as_f(node.climate.target_temperature) == 72)
     await asyncio.sleep(5.5)
-    r.equal(node.climate.target_temperature, 22.0, "72 F read back is 22 C: the entity stays on 22")
+    r.equal(as_f(node.climate.target_temperature), 72, "72 F read back: the entity shows 72 F (22.2 C)")
     r.equal(len(command_frames(node)), 1, "and the command was not sent again")
+    # 62 F, as Home Assistant sends it for an F user: 16.67 C. Rounded to whole Celsius first, this
+    # went out as 63 F.
+    want[19] = 62 * 2 + 1
+    await act_and_expect(ctx, node, "target 62 F (16.67 C)",
+                         lambda: node.climate_command(target_temperature=(62 - 32) * 5 / 9),
+                         unstuff(seal(want)), lambda: as_f(node.climate.target_temperature) == 62)
+    await asyncio.sleep(5.5)
+    r.equal(as_f(node.climate.target_temperature), 62, "62 F read back: still 62 F")
     await expect_counters(ctx, node, {"command_retries": 0, "failed_commands": 0}, "no retries, no failed command")
 
 
