@@ -72,6 +72,8 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
   (in every release since 2026.10.0) instead of its own C++ action class. Same options, same
   validation, same effect. Upstream readiness item from issue 192.
 
+- Builds with ESPHome 2026.11.3 (was 2026.11.2).
+
 ## 2.1.0 - 2026-11-16
 
 - New entity: Power correction factor (number, config, 0.5 to 4, default 1.0, kept across
