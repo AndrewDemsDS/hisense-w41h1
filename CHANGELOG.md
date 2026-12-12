@@ -11,6 +11,40 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 ## Unreleased
 
+- Behaviour change, climate: a call that switches the unit off and carries a setpoint (a scene
+  that restores "off at 24", or `climate.set_temperature` with `hvac_mode: off`) now sends the
+  power-off frame and then the setpoint in a combined frame with no power bits. Until now the
+  setpoint was dropped without a log line and the next power-on came back at the old one. An off
+  unit takes a setpoint (seen on a unit 2026-12-11). Fan, swing and preset in such a call are
+  still dropped: nothing shows that an off unit takes them. Issue 263.
+- Behaviour change, bus: frames still in the transmit queue when the link is lost are dropped
+  with the commands behind them. Until now the hub dropped the commands and logged them as not
+  sent again, while up to eight queued frames stayed and went out once the unit answered again,
+  possibly minutes later and over a change made with the remote.
+- Fix, climate on a unit whose panel is set to °F: a setpoint from Home Assistant is converted to
+  °F before it is rounded, and the target shown is the panel's own value in Celsius, unrounded.
+  Until now both went through whole Celsius, so 13 of the 30 values from 61 to 90 °F could not be
+  set from Home Assistant (62 °F went out as 63) and showed one degree off. Celsius panels are
+  unchanged.
+- `wifi_setup_mode` validation:
+  - A `timeout` that is not shorter than `api: reboot_timeout` (15 min by default) is refused.
+    Until now `timeout: 30min` validated and the hotspot closed after about 15 min, when the API
+    restarted the node because no client could reach it.
+  - Only a hidden first network switches off setup mode on demand, since only that one is
+    connected to without a scan. A later hidden network no longer turns it off.
+  - A first network given by BSSID alone validates with a warning (setup mode on demand is off,
+    since it cannot be put back as a name and a password) instead of failing in code generation
+    with a `KeyError`.
+- Fix, bus: a ProductType poll that goes unanswered is asked again after 1, 2, 4, then every 8
+  cycles. A unit that never answered it, or answered with a frame that did not parse, was asked
+  every cycle: one reply timeout a second, cycles stretched to about 1.4 s, and the status reply
+  the mainboard skips now and then counted as a timeout. A unit that answers is still asked once
+  per bring-up.
+- Behaviour change, climate: a fan speed asked for in dry is refused and logged ("Fan change
+  refused: the unit takes no fan speed in dry"), as a setpoint in dry already is. Dry carries no
+  fan speed on the wire, so until now the entity showed the new speed for the 4 s hold-off and
+  then went back to the unit's. A call that switches from dry to another mode with a fan speed
+  is unchanged.
 - Fix, sensors: Current is unknown, not 0 A, when the unit reports power and a supply voltage of
   0 (byte 50), since it is computed from the voltage. With no power it is still 0 A.
 - New entities in `packages/hisense-ac.yaml`: Fault detail (text sensor, diagnostic), Protection

@@ -1,0 +1,29 @@
+# A first network given by BSSID alone cannot be written back as a name and a password, so the
+# hotspot cannot be opened on demand.
+# accepted: setup mode on demand is switched off for this Wi-Fi configuration, with a warning.
+# warns: wifi_setup_mode cannot open the hotspot on demand .* has no ssid
+substitutions:
+  name: invalid-case
+  friendly_name: Invalid case
+  tx_pin: "5"
+  rx_pin: "6"
+  de_pin: "10"
+  w41h1_components:
+    type: local
+    path: ../../components
+
+packages:
+  node: !include ../../packages/node.yaml
+  ota: !include ../../packages/ota.yaml
+  hisense_ac: !include ../../packages/hisense-ac.yaml
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+wifi:
+  ssid: !remove
+  password: !remove
+  networks:
+    - bssid: 02:00:00:00:00:01
+      password: example-password

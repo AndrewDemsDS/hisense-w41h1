@@ -54,6 +54,7 @@ static constexpr uint8_t CLIMATE_REFUSED_MODE = 0x02;       // not a mode of thi
 static constexpr uint8_t CLIMATE_REFUSED_SETPOINT = 0x04;   // the unit only takes one in cool and heat
 static constexpr uint8_t CLIMATE_REFUSED_FAN = 0x08;        // turbo, quiet or sleep holds the fan
 static constexpr uint8_t CLIMATE_REFUSED_PRESET = 0x10;     // not a preset this unit offers
+static constexpr uint8_t CLIMATE_REFUSED_FAN_DRY = 0x20;    // dry carries no fan speed on the wire
 
 // What to send for a request, and what the entity shows once it has been sent.
 struct ClimatePlan {
@@ -74,7 +75,7 @@ struct ClimatePlan {
   bool show_mode{false};
   uint8_t mode{CLIMATE_MODE_OFF_VALUE};
   bool show_target{false};
-  int8_t target_c{0};
+  float target_c{0.0f};
   int8_t fan_index{-1};  // ladder index as published (quiet shows as low), or -1
   bool show_swing{false};
   uint8_t swing{CLIMATE_SWING_OFF_VALUE};
@@ -103,8 +104,10 @@ inline int climate_preset_request(const ClimateRequest &rq, uint8_t support) {
 
 // The plan for one request.
 //
-// Switching off is the literal power frame and drops every other field of the same call: a
-// combined frame does nothing on a unit that is off, and switching on again restates them.
+// Switching off is the literal power frame. A setpoint in the same call follows it in a combined
+// frame with no power bits: an off unit takes a setpoint (seen on a unit 2026-12-11, issue 263), and
+// a scene that restores "off at 24" would otherwise lose the 24. Fan, swing and preset of that call
+// are dropped: nothing shows that an off unit takes them, and switching on again restates them.
 // Everything else rides one combined frame, which is built from the shadow, so before the first
 // status frame only "off" is possible (combined_frame_allowed).
 inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &ctx) {
@@ -119,6 +122,17 @@ inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &
     p.power_off = true;
     p.show_mode = true;
     p.mode = CLIMATE_MODE_OFF_VALUE;
+    if (rq.has_target) {
+      if (!combined_frame_allowed(ctx.have_status)) {
+        p.refused = CLIMATE_REFUSED_NO_STATUS;
+      } else {
+        // The A/C reads byte 19 in its panel's unit, so an F panel needs the value in F.
+        p.target_c = setpoint_request_to_cmd(rq.target_c, ctx.panel_f, &p.cmd);
+        p.show_target = true;
+        p.send_combined = true;
+        p.fields = CONFIRM_SETPOINT;
+      }
+    }
     return p;
   }
 
@@ -146,7 +160,7 @@ inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &
       p.refused |= CLIMATE_REFUSED_SETPOINT;
     } else {
       // The A/C reads byte 19 in its panel's unit, so an F panel needs the value in F.
-      p.target_c = static_cast<int8_t>(setpoint_to_cmd(static_cast<int>(lroundf(rq.target_c)), ctx.panel_f, &p.cmd));
+      p.target_c = setpoint_request_to_cmd(rq.target_c, ctx.panel_f, &p.cmd);
       p.show_target = true;
       p.send_combined = true;
       p.fields |= CONFIRM_SETPOINT;
@@ -158,6 +172,13 @@ inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &
     wanted = fan_custom_index(rq.custom_fan);
   } else if (rq.has_fan) {
     wanted = climate_fan_to_index(rq.fan);
+  }
+  // Dry carries no fan speed on the wire (build_command leaves byte 16 at 01), so a speed asked
+  // for in dry would show for the hold-off and then go back. p.cmd.mode is the mode the frame
+  // will carry: the one this call asks for, else the shadow's.
+  if (wanted >= 0 && p.cmd.mode == MODE_DRY) {
+    p.refused |= CLIMATE_REFUSED_FAN_DRY;
+    wanted = -1;
   }
   // A mode that owns the fan (turbo, quiet, sleep) overwrites any other speed about a second
   // later. Refuse instead of acknowledging a change that undoes itself, and keep showing the
@@ -209,7 +230,7 @@ struct ClimateView {
   bool controls{false};
   bool mode_known{false};  // false for a mode value with no meaning: the mode shown is kept
   uint8_t mode{CLIMATE_MODE_OFF_VALUE};
-  int8_t target_c{0};
+  float target_c{0.0f};
   uint8_t swing{CLIMATE_SWING_OFF_VALUE};
   uint8_t fan_index{FAN_INDEX_AUTO};  // as published: quiet shows as low
   // A preset can take several paced frames (~10 s apart). Until the last one has landed and been
@@ -235,7 +256,7 @@ inline ClimateView climate_view_from_status(const AcState &st, bool holdoff, boo
       v.mode_known = true;
       v.mode = hisense_mode_to_climate(mode);
     }
-    v.target_c = st.setpoint_c;
+    v.target_c = status_setpoint_shown(st);
     v.swing = climate_swing(st.vswing_on, st.hswing_on);
     v.fan_index = fan_published_index(fan_raw_to_index(st.fan_raw));
   }

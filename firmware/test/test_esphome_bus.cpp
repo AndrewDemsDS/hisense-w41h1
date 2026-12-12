@@ -97,6 +97,7 @@ class SimAC : public H::BusIO {
   int skip_status_every = 0;          // leaves every Nth status poll unanswered, as the mainboard does
   int status_polls_seen = 0;
   bool deaf_to_devtype = false;     // hears everything except the 0x0A probe
+  bool deaf_to_product = false;     // never answers the ProductType poll (0x66 subtype 0x40)
   int corrupt_devtype_left = 0;     // this many DevType replies arrive with one flipped bit in byte 17
   bool corrupt_link_reply = false;  // every 0x1E reply arrives with one flipped bit in its checksum
   // Time of the last byte of the newest reply queued, to tell whether a write overlaps a reply.
@@ -171,6 +172,8 @@ class SimAC : public H::BusIO {
         f[25] ^= 0x01;
       queue_(f, at);
     } else if (cls == 0x66 && req[14] == 0x40) {
+      if (deaf_to_product)
+        return;
       auto f = ac_frame(64, 0x66, 0x40);
       f[18] = 0x80;  // cool_heat
       uint16_t s = H::checksum_range(f.data(), 2, f.size() - 4);
@@ -442,6 +445,44 @@ static void test_link_loss_and_recovery() {
             bus.unanswered_commands() == 0,
         "every timeout counted (%u + %u skipped), none of them a command", (unsigned) bus.reply_timeouts(),
         (unsigned) bus.skipped_replies());
+}
+
+// The hub drops every command still waiting when the link is lost ("nothing still waiting is
+// sent when it comes back", hisense_commands.h). Frames already in the scheduler's queue are part
+// of that: sent minutes later, they would undo whatever the remote did in between.
+static void test_queue_dropped_on_link_loss() {
+  printf("-- frames still queued when the link is lost are dropped\n");
+  SimAC ac;
+  Recorder rec;
+  H::BusScheduler bus;
+  bus.setup(&ac, &rec, true);
+  run(bus, 5000);
+  ac.responsive = false;
+  H::AcCommand c{};
+  c.setpoint = 22;
+  uint8_t f[H::CMD_FRAME_MAX];
+  const size_t n = H::build_command(c, f, sizeof(f));
+  for (int i = 0; i < 8; i++)
+    bus.enqueue(f, n);
+  for (int i = 0; i < 30000 && rec.links.empty(); i++)
+    run(bus, 1);
+  CHECK(rec.links.size() == 1 && !rec.links[0].second, "the link-lost edge fired");
+  CHECK(bus.queued() == 0, "and the queue is empty at the edge (%zu left)", bus.queued());
+  const size_t at_edge = ac.writes.size();
+  ac.responsive = true;
+  run(bus, 10000);
+  size_t sent = 0;
+  for (size_t i = at_edge; i < ac.writes.size(); i++)
+    sent += cls(ac.writes[i]) == 0x65;
+  CHECK(sent == 0, "nothing from before the loss goes out once the unit is back (%zu frames)", sent);
+  CHECK(rec.links.size() == 2 && rec.links[1].second, "the link came back");
+  // A frame queued after the edge is the user's new request and goes out as usual.
+  CHECK(bus.enqueue(f, n), "a new frame is queued");
+  run(bus, 2000);
+  sent = 0;
+  for (size_t i = at_edge; i < ac.writes.size(); i++)
+    sent += cls(ac.writes[i]) == 0x65;
+  CHECK(sent == 1 && bus.queued() == 0, "and sent once (%zu)", sent);
 }
 
 // The mainboard skips one status reply now and then and answers the next poll. That is not a
@@ -735,6 +776,36 @@ static void test_accessors_and_corners() {
     polls += cls(w) == 0x66 && w.bytes[14] == 0x40 ? 1 : 0;
   CHECK(polls == 1, "still one ProductType poll after 130 s (%zu)", polls);
   CHECK(rec.features == 1 && rec.timeouts == 0, "answered once");
+  {
+    // A unit that never answers ProductType is asked again after 1, 2, 4, then every 8 cycles.
+    // Asked every cycle, each poll cost a reply window (about 1.4 s cycles) and a timeout, and
+    // the status reply the mainboard skips now and then counted as a timeout.
+    SimAC mute;
+    mute.deaf_to_product = true;
+    Recorder r2;
+    H::BusScheduler b2;
+    b2.setup(&mute, &r2, true);
+    auto asked = [&mute]() {
+      size_t n = 0;
+      for (auto &w : mute.writes)
+        n += cls(w) == 0x66 && w.bytes[14] == 0x40 ? 1 : 0;
+      return n;
+    };
+    run(b2, 60000);
+    H::AcFeatures none;
+    const size_t first = asked();
+    CHECK(first >= 7 && first <= 10 && !b2.features(&none) && r2.timeouts == (int) first,
+          "a unit that never answers ProductType: asked %zu times in 60 s, not every cycle (%d timeouts)", first,
+          r2.timeouts);
+    // A bring-up starts the backoff again: asked within the first cycles after a link loss.
+    mute.responsive = false;
+    run(b2, 15000);
+    const size_t before = asked();
+    mute.responsive = true;
+    run(b2, 4000);
+    CHECK(r2.links.size() == 2 && asked() > before, "and again soon after a link loss (%zu, %zu edges)",
+          asked() - before, r2.links.size());
+  }
   {
     // 00 00 in a whole DevType reply is "not linked yet" to the stock module: the handshake is
     // answered, the pair is not adopted, the seeded 01 01 stays.
@@ -1182,6 +1253,7 @@ int main() {
   test_boot_and_cycle();
   test_queue();
   test_link_loss_and_recovery();
+  test_queue_dropped_on_link_loss();
   test_skipped_reply();
   test_correlation_and_checksum();
   test_boot_retries();

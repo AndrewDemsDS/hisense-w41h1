@@ -144,6 +144,9 @@ void HisenseClimate::control(const climate::ClimateCall &call) {
   if ((plan.refused & CLIMATE_REFUSED_FAN) != 0) {
     ESP_LOGW(TAG, "Fan change refused: turbo, quiet or sleep is holding the fan speed");
   }
+  if ((plan.refused & CLIMATE_REFUSED_FAN_DRY) != 0) {
+    ESP_LOGW(TAG, "Fan change refused: the unit takes no fan speed in dry");
+  }
   if ((plan.refused & CLIMATE_REFUSED_PRESET) != 0) {
     ESP_LOGW(TAG, "Unsupported preset requested");
   }
@@ -153,6 +156,9 @@ void HisenseClimate::control(const climate::ClimateCall &call) {
     if (!this->parent_->send_user_power_off())
       return;
     this->mode = climate::CLIMATE_MODE_OFF;
+    // The setpoint goes out after the power frame, so the unit is already off when it lands.
+    if (plan.send_combined && this->parent_->send_user_command(plan.cmd, plan.fields, false))
+      this->target_temperature = plan.target_c;
     this->publish_state();
     return;
   }

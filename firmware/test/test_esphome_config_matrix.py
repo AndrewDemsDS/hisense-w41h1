@@ -379,6 +379,25 @@ def valid_cases() -> list[Case]:
         "packages-setup-timeout-and-power-save",
         packaged(c3, "pkg-subs", common, {"wifi_setup_timeout": "90s", "wifi_power_save": "light"}),
     )
+    # Setup mode on demand stays available when only a later network is hidden: ESPHome connects
+    # without a scan only to a hidden first one.
+    add(
+        "packages-setup-mode-second-network-hidden",
+        packaged(
+            c3,
+            "pkg-hidden2",
+            common,
+            {},
+            "wifi:\n  ssid: !remove\n  password: !remove\n  networks:\n"
+            "    - ssid: example-visible\n      password: example-password\n"
+            "    - ssid: example-hidden\n      password: example-password\n      hidden: true\n",
+        ),
+    )
+    # A timeout past 15 min with the API's reboot_timeout raised to match.
+    add(
+        "packages-setup-timeout-with-api-reboot",
+        packaged(c3, "pkg-long-setup", common, {"wifi_setup_timeout": "30min"}, "api:\n  reboot_timeout: 1h\n"),
+    )
     for layout in ("factory", "sdk", "native"):
         add(
             f"packages-amebaz2-{layout}",

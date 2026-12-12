@@ -266,6 +266,8 @@ void BusScheduler::start_step_(uint32_t now) {
         this->heard_ac_ = false;
         // A new handshake gets a new ProductType poll, like the stock module's bring-up.
         this->features_.valid = false;
+        this->product_skip_ = 0;
+        this->product_backoff_ = 0;
       }
       this->begin_transaction_(LINK_INIT_0A, LINK_INIT_0A_LEN, CLASS_DEVTYPE, &BusScheduler::recover_done_, now);
       return;
@@ -310,6 +312,17 @@ void BusScheduler::start_step_(uint32_t now) {
         this->product_done_(0, now);
         return;
       }
+      // Unanswered before: wait out the backoff (BUS_PRODUCT_BACKOFF_MAX).
+      if (this->product_skip_ > 0) {
+        this->product_skip_--;
+        this->product_done_(0, now);
+        return;
+      }
+      this->product_backoff_ = this->product_backoff_ == 0 ? 1
+                               : this->product_backoff_ >= BUS_PRODUCT_BACKOFF_MAX / 2
+                                   ? BUS_PRODUCT_BACKOFF_MAX
+                                   : static_cast<uint8_t>(this->product_backoff_ * 2);
+      this->product_skip_ = this->product_backoff_;
       uint8_t f[STATUS_REQUEST_LEN];
       const size_t n = build_producttype_request(f, sizeof(f));
       this->begin_transaction_(f, n, CLASS_STATUS, &BusScheduler::product_done_, now);
@@ -403,6 +416,11 @@ void BusScheduler::status_done_(size_t reply_len, uint32_t now) {
     if (silent) {
       this->link_losses_++;
       setup_request_link_lost(&this->setup_);
+      // The hub drops every command still waiting at this edge, so the frames behind them go too:
+      // sent once the unit is back, they would undo what the remote did meanwhile.
+      this->dropped_frames_ += static_cast<uint32_t>(this->queue_len_);
+      this->queue_len_ = 0;
+      this->head_sends_ = 0;
     }
     if (this->listener_ != nullptr)
       this->listener_->on_bus_link(!silent);

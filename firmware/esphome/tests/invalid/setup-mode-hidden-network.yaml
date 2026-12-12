@@ -1,7 +1,7 @@
 # A network marked hidden is connected to without a scan, which has the same effect as
 # fast_connect (setup-mode-fast-connect.yaml).
 # accepted: setup mode on demand is switched off for this Wi-Fi configuration, with a warning.
-# warns: wifi_setup_mode cannot open the hotspot on demand .* marked hidden
+# warns: wifi_setup_mode cannot open the hotspot on demand .* first network marked hidden
 substitutions:
   name: invalid-case
   friendly_name: Invalid case

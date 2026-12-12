@@ -6,6 +6,7 @@
 // ESPHome. The climate constants below mirror esphome::climate's enums and hisense_climate.cpp
 // static_asserts each one it uses against the real enum.
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -292,6 +293,31 @@ inline int setpoint_to_cmd(int wanted_c, bool panel_f, AcCommand *cmd) {
   cmd->fahrenheit = panel_f;
   cmd->setpoint = panel_f ? c_to_f(c) : c;
   return c;
+}
+
+// A setpoint from Home Assistant, which speaks Celsius with a fraction: an F user's 62 F arrives as
+// 16.67 C. On an F panel the value is converted to F before it is rounded, since whole Celsius is
+// the coarser unit (rounded first, 13 of the 30 F values went out one degree off). Returns what
+// the entity shows: the value sent, in Celsius, unrounded, so that it converts back to the same F.
+inline float setpoint_request_to_cmd(float wanted_c, bool panel_f, AcCommand *cmd) {
+  if (!panel_f)
+    return static_cast<float>(setpoint_to_cmd(static_cast<int>(lroundf(wanted_c)), false, cmd));
+  int f = static_cast<int>(lroundf(wanted_c * 9.0f / 5.0f + 32.0f));
+  if (f < SETPOINT_MIN_F)
+    f = SETPOINT_MIN_F;
+  if (f > SETPOINT_MAX_F)
+    f = SETPOINT_MAX_F;
+  cmd->fahrenheit = true;
+  cmd->setpoint = static_cast<int8_t>(f);
+  return (static_cast<float>(f) - 32.0f) * 5.0f / 9.0f;
+}
+
+// The setpoint a status frame reports, in Celsius as the entity shows it: on an F panel the
+// panel's own value, unrounded, when it is in range; otherwise the decoded whole Celsius.
+inline float status_setpoint_shown(const AcState &st) {
+  if (st.temp_unit_f && st.setpoint_raw >= SETPOINT_MIN_F && st.setpoint_raw <= SETPOINT_MAX_F)
+    return (static_cast<float>(st.setpoint_raw) - 32.0f) * 5.0f / 9.0f;
+  return static_cast<float>(st.setpoint_c);
 }
 
 // The A/C takes a setpoint only in cool and heat. In dry and fan-only the command builder strips it
