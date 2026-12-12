@@ -256,6 +256,12 @@ static void test_boundaries() {
   CHECK(top.power_w != top.power_w && top.current_a != top.current_a, "and unknown at the highest limit there is");
   CHECK(H::active_current_ma(255, 0) == 0, "no voltage, no current (no divide by zero)");
   CHECK(H::active_current_ma(0, 255) == 0, "no power, no current");
+  // The reading: with power and no voltage, current is not 0 A but unknown, like everything else
+  // the file cannot compute. No power is 0 A whatever the voltage byte says.
+  const H::PowerReading novolt = H::power_reading(15, 0, H::POWER_LIMIT_W_DEFAULT);
+  CHECK(novolt.power_w > 900.0f && novolt.current_a != novolt.current_a, "934 W at voltage 0: current unknown");
+  const H::PowerReading idle = H::power_reading(0, 0, H::POWER_LIMIT_W_DEFAULT);
+  CHECK(idle.power_w == 0.0f && idle.current_a == 0.0f, "0 W at voltage 0: 0 A");
 
   // Publish-on-change with NaN on either side.
   CHECK(H::telemetry_publish_due(true, NAN, 1.0f, false), "NaN -> value publishes");

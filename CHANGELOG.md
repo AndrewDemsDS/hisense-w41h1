@@ -45,6 +45,8 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
   fan speed on the wire, so until now the entity showed the new speed for the 4 s hold-off and
   then went back to the unit's. A call that switches from dry to another mode with a fan speed
   is unchanged.
+- Fix, sensors: Current is unknown, not 0 A, when the unit reports power and a supply voltage of
+  0 (byte 50), since it is computed from the voltage. With no power it is still 0 A.
 - New entities in `packages/hisense-ac.yaml`: Fault detail (text sensor, diagnostic), Protection
   active (binary sensor) and Fault over temperature (the existing `fault_over_temp` option,
   disabled in Home Assistant by default like the other per-bit faults). Fault detail says which

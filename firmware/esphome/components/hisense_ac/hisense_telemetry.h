@@ -18,7 +18,8 @@ static constexpr int64_t POWER_PF_PERMIL = 950;        // assumed inverter power
 // power_reading's decision, below.
 inline int64_t active_power_mw(uint8_t raw55) { return static_cast<int64_t>(POWER_MW_PER_COUNT2 * raw55 * raw55); }
 
-// I = P / (V * PF), back-computed since byte 55 is a power proxy. 0 when the voltage is unknown.
+// I = P / (V * PF), back-computed since byte 55 is a power proxy. 0 when the voltage is unknown
+// (as the reference driver has it); power_reading publishes that case as unknown.
 inline int64_t active_current_ma(uint8_t raw55, uint8_t raw50) {
   if (raw50 == 0)
     return 0;
@@ -50,6 +51,9 @@ inline PowerReading power_reading(uint8_t raw55, uint8_t raw50, uint32_t limit_w
     const float unknown = std::numeric_limits<float>::quiet_NaN();
     return {unknown, unknown};
   }
+  // With power and no voltage reading the current cannot be computed: unknown, not 0 A.
+  if (raw50 == 0 && power_mw > 0)
+    return {power_mw / 1000.0f, std::numeric_limits<float>::quiet_NaN()};
   // The maths above is in milli-units. The sensors are watts and amps.
   return {power_mw / 1000.0f, active_current_ma(raw55, raw50) / 1000.0f};
 }
