@@ -577,9 +577,10 @@ struct Frame {
 // The unit, with the behaviours that must not be mistaken for a lost command.
 struct Unit {
   H::UnitView v;
-  int lose = 0;                 // frames to lose from now on
-  bool takes_nothing = false;   // answers and ignores every command
-  bool one_frame_power = true;  // false: a unit that ignores a combined frame while off, power bits or not
+  int lose = 0;                        // frames to lose from now on
+  bool takes_nothing = false;          // answers and ignores every command
+  bool one_frame_power = true;         // false: a unit that ignores a combined frame while off, power bits or not
+  bool takes_no_setpoint_off = false;  // true: an off unit that ignores the setpoint as well
   uint32_t last_special = 0;
   bool special_seen = false;
   std::vector<Frame> heard;
@@ -627,8 +628,13 @@ struct Unit {
         break;
     }
     if (!v.power_on) {
-      if (!f.cmd.power_on || !one_frame_power)
+      if (!f.cmd.power_on || !one_frame_power) {
+        // An off unit takes the setpoint of a combined frame and nothing else of it (seen on a unit
+        // in heat, 2026-12-11, issue 263).
+        if (!takes_no_setpoint_off && (f.cmd.mode == H::MODE_COOL || f.cmd.mode == H::MODE_HEAT))
+          v.setpoint_c = f.cmd.setpoint;
         return;
+      }
       v.power_on = true;
     }
     // Byte 33: a change of eco or turbo is a special-mode command.
@@ -807,6 +813,43 @@ static Unit running(H::Mode mode = H::MODE_COOL) {
 
 static void test_scenarios() {
   printf("-- scenarios: the hub's decisions against a unit that loses and overrides commands\n");
+  {  // Issue 263: off with a setpoint is the power frame, then the setpoint. Both land, nothing more.
+    Unit u = running();
+    Rig h(&u);
+    CHECK(h.user_off(), "off is queued");
+    h.want().setpoint = 26;
+    CHECK(h.user(H::CONFIRM_SETPOINT, false), "and the setpoint after it");
+    CHECK(u.heard.size() == 2 && u.heard[0].kind == F_POWER_OFF && u.heard[1].kind == F_COMBINED &&
+              !u.heard[1].cmd.power_on,
+          "power frame first, then a combined frame with no power bits");
+    h.run(20000);
+    CHECK(!u.v.power_on && u.v.setpoint_c == 26 && h.retries() == 0 && h.failed() == 0 && !h.t.main_pending().active,
+          "the unit is off at 26: no re-send");
+    CHECK(!h.t.power_expected(), "and off is what the hub expects");
+  }
+  {  // The same with the power frame lost: the setpoint lands on a running unit, the off is sent again.
+    Unit u = running();
+    Rig h(&u);
+    u.lose = 1;
+    h.user_off();
+    h.want().setpoint = 26;
+    h.user(H::CONFIRM_SETPOINT, false);
+    h.run(20000);
+    CHECK(!u.v.power_on && u.v.setpoint_c == 26 && h.retries() == 1 && h.failed() == 0,
+          "off is sent again once, the setpoint is not lost (%zu frames)", u.heard.size());
+    CHECK(u.heard.size() == 3 && u.heard[2].kind == F_POWER_OFF, "the re-send is the power frame alone");
+  }
+  {  // A unit that does not take a setpoint while off: no re-send either, off is all it can show.
+    Unit u = running();
+    Rig h(&u);
+    u.takes_no_setpoint_off = true;
+    h.user_off();
+    h.want().setpoint = 26;
+    h.user(H::CONFIRM_SETPOINT, false);
+    h.run(20000);
+    CHECK(!u.v.power_on && u.v.setpoint_c == 24 && u.heard.size() == 2 && h.retries() == 0 && h.failed() == 0,
+          "two frames, then quiet: an off unit is judged on power alone");
+  }
   {  // The plain case costs nothing: one frame, no re-send.
     Unit u = running();
     Rig h(&u);

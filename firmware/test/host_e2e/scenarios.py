@@ -398,6 +398,33 @@ async def climate_modes(ctx):
     r.equal(node.climate.mode, Mode.COOL, "and the entity stays on cool")
 
 
+@scenario(20)
+async def climate_off_with_setpoint(ctx):
+    """Off with a setpoint in the same call (issue 263): the power frame, then the setpoint."""
+    r = ctx.r
+    node = await ctx.node()
+    unit = node.unit
+    cc = node.climate_command
+    mark = node.mark()
+    cc(mode=Mode.OFF, target_temperature=27.0, fan_mode=Fan.HIGH)
+    r.check(await node.wait(lambda: len(command_frames(node, mark)) >= 2, 3), "two frames go out")
+    got = command_frames(node, mark)
+    if len(got) >= 2:
+        r.frame(got[0], power_frame(False), "first the power frame")
+        r.frame(got[1], combined_frame("cool", 27), "then the setpoint in a combined frame, fan as it was")
+    r.check(await node.wait(lambda: node.climate.mode == Mode.OFF and node.climate.target_temperature == 27.0, 1.5),
+            "the entity shows off at 27 at once", repr(node.climate))
+    await asyncio.sleep(5.5)
+    r.equal((unit.power, unit.setpoint, unit.fan), (False, 27, "auto"), "the unit is off at 27, the fan untouched")
+    r.equal((node.climate.mode, node.climate.target_temperature), (Mode.OFF, 27.0),
+            "after the hold-off the status agrees: off, 27")
+    r.equal(len(command_frames(node, mark)), 2, "and nothing was sent again")
+    await expect_counters(ctx, node, {"command_retries": 0, "failed_commands": 0, "unanswered_commands": 0},
+                          "no retries, no failed command")
+    await act_and_expect(ctx, node, "cool from off comes back at 27", lambda: cc(mode=Mode.COOL),
+                         combined_frame("cool", 27, power_on=True), lambda: node.climate.mode == Mode.COOL)
+
+
 @scenario(30)
 async def climate_values(ctx):
     """Setpoint (rounding and limits), all seven fan steps, swing, several fields in one call."""

@@ -205,6 +205,8 @@ class BusScheduler {
   // What the reply to the last command frame says (a CommandReply).
   uint8_t command_reply() const { return this->command_reply_; }
   uint32_t link_losses() const { return this->link_losses_; }
+  /// Frames dropped from the queue at a link-lost edge, never reported as answered or not.
+  uint32_t dropped_frames() const { return this->dropped_frames_; }
   bool faults(AcFaults *out) const;
   bool features(AcFeatures *out) const;
   size_t queued() const { return this->queue_len_; }
@@ -315,6 +317,7 @@ class BusScheduler {
   bool window_heard_{false};  // a byte arrived in the current reply window
   bool prev_cycle_missed_{false};
   uint32_t unanswered_commands_{0};
+  uint32_t dropped_frames_{0};
   uint32_t command_resends_{0};
   bool status_seen_{false};
   uint32_t link_losses_{0};

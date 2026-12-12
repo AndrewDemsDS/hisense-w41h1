@@ -403,6 +403,11 @@ void BusScheduler::status_done_(size_t reply_len, uint32_t now) {
     if (silent) {
       this->link_losses_++;
       setup_request_link_lost(&this->setup_);
+      // The hub drops every command still waiting at this edge, so the frames behind them go too:
+      // sent once the unit is back, they would undo what the remote did meanwhile.
+      this->dropped_frames_ += static_cast<uint32_t>(this->queue_len_);
+      this->queue_len_ = 0;
+      this->head_sends_ = 0;
     }
     if (this->listener_ != nullptr)
       this->listener_->on_bus_link(!silent);

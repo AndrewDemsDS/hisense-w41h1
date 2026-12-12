@@ -103,8 +103,10 @@ inline int climate_preset_request(const ClimateRequest &rq, uint8_t support) {
 
 // The plan for one request.
 //
-// Switching off is the literal power frame and drops every other field of the same call: a
-// combined frame does nothing on a unit that is off, and switching on again restates them.
+// Switching off is the literal power frame. A setpoint in the same call follows it in a combined
+// frame with no power bits: an off unit takes a setpoint (seen on a unit 2026-12-11, issue 263), and
+// a scene that restores "off at 24" would otherwise lose the 24. Fan, swing and preset of that call
+// are dropped: nothing shows that an off unit takes them, and switching on again restates them.
 // Everything else rides one combined frame, which is built from the shadow, so before the first
 // status frame only "off" is possible (combined_frame_allowed).
 inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &ctx) {
@@ -119,6 +121,17 @@ inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &
     p.power_off = true;
     p.show_mode = true;
     p.mode = CLIMATE_MODE_OFF_VALUE;
+    if (rq.has_target) {
+      if (!combined_frame_allowed(ctx.have_status)) {
+        p.refused = CLIMATE_REFUSED_NO_STATUS;
+      } else {
+        // The A/C reads byte 19 in its panel's unit, so an F panel needs the value in F.
+        p.target_c = setpoint_request_to_cmd(rq.target_c, ctx.panel_f, &p.cmd);
+        p.show_target = true;
+        p.send_combined = true;
+        p.fields = CONFIRM_SETPOINT;
+      }
+    }
     return p;
   }
 

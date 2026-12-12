@@ -86,18 +86,41 @@ static void test_plan_power() {
   H::ClimateRequest off;
   off.has_mode = true;
   off.mode = H::CLIMATE_MODE_OFF_VALUE;
-  off.has_target = true;  // dropped: a combined frame does nothing on a unit that is off
-  off.target_c = 28;
-  off.has_preset = true;
+  off.has_preset = true;  // dropped: nothing shows that an off unit takes one
   off.preset = H::CLIMATE_PRESET_ECO_VALUE;
+  off.has_fan = true;  // dropped too, for the same reason
+  off.fan = H::CLIMATE_FAN_HIGH_VALUE;
   H::ClimatePlan p = H::climate_plan(off, running());
-  CHECK(p.power_off && !p.send_combined && p.preset == -1 && !p.mute_on && p.refused == 0,
-        "off is the power frame alone, whatever else the call carried");
+  CHECK(p.power_off && !p.send_combined && p.preset == -1 && !p.mute_on && p.fan_index == -1 && p.refused == 0,
+        "off is the power frame alone when the call carries no setpoint");
   CHECK(p.show_mode && p.mode == H::CLIMATE_MODE_OFF_VALUE && !p.show_target, "and the entity shows off");
+
+  // Issue 263: an off unit takes a setpoint (seen on a unit 2026-12-11), so off with a setpoint is
+  // the power frame and then a combined frame that carries the setpoint and no power bits.
+  off.has_target = true;
+  off.target_c = 28;
+  p = H::climate_plan(off, running());
+  CHECK(p.power_off && p.send_combined && !p.power_on && p.fields == H::CONFIRM_SETPOINT && p.refused == 0,
+        "off with a setpoint: the power frame, then the setpoint in a combined frame");
+  CHECK(p.cmd.setpoint == 28 && p.cmd.mode == running().shadow.mode && p.cmd.fan == running().shadow.fan,
+        "the combined frame is the shadow with the setpoint in it, nothing else of the call");
+  CHECK(p.show_target && p.target_c == 28 && p.show_mode && p.mode == H::CLIMATE_MODE_OFF_VALUE && p.preset == -1 &&
+            p.fan_index == -1,
+        "the entity shows off at 28, and the fan and preset of the call are still dropped");
+  H::ClimateContext f_panel = running();
+  f_panel.panel_f = true;
+  p = H::climate_plan(off, f_panel);
+  CHECK(p.send_combined && p.cmd.fahrenheit && p.cmd.setpoint == 82 && p.target_c == (82.0f - 32.0f) * 5.0f / 9.0f,
+        "an F panel gets the setpoint in F, and the entity shows that F step");
 
   H::ClimateContext boot;  // no status frame yet
   p = H::climate_plan(off, boot);
-  CHECK(p.power_off && p.refused == 0, "off goes out before the first status: it needs no shadow");
+  CHECK(p.power_off && !p.send_combined && !p.show_target && p.refused == H::CLIMATE_REFUSED_NO_STATUS,
+        "off goes out before the first status: it needs no shadow, but the setpoint does");
+  off.has_target = false;
+  p = H::climate_plan(off, boot);
+  CHECK(p.power_off && p.refused == 0, "and off alone is refused nothing");
+  off.has_target = true;
   H::ClimateRequest cool;
   cool.has_mode = true;
   cool.mode = H::CLIMATE_MODE_COOL_VALUE;

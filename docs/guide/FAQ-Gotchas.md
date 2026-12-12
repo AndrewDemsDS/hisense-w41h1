@@ -133,7 +133,7 @@ rose as well ([confirm and retry](Entities-and-Diagnostics#confirm-and-retry)).
 
 ### A fan change made while the unit is off is ignored
 
-The unit ignores everything except power while it is off.
+The unit takes power and a setpoint while it is off and ignores the rest.
 
 ## Sensors
 
