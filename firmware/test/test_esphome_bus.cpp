@@ -444,6 +444,44 @@ static void test_link_loss_and_recovery() {
         (unsigned) bus.skipped_replies());
 }
 
+// The hub drops every command still waiting when the link is lost ("nothing still waiting is
+// sent when it comes back", hisense_commands.h). Frames already in the scheduler's queue are part
+// of that: sent minutes later, they would undo whatever the remote did in between.
+static void test_queue_dropped_on_link_loss() {
+  printf("-- frames still queued when the link is lost are dropped\n");
+  SimAC ac;
+  Recorder rec;
+  H::BusScheduler bus;
+  bus.setup(&ac, &rec, true);
+  run(bus, 5000);
+  ac.responsive = false;
+  H::AcCommand c{};
+  c.setpoint = 22;
+  uint8_t f[H::CMD_FRAME_MAX];
+  const size_t n = H::build_command(c, f, sizeof(f));
+  for (int i = 0; i < 8; i++)
+    bus.enqueue(f, n);
+  for (int i = 0; i < 30000 && rec.links.empty(); i++)
+    run(bus, 1);
+  CHECK(rec.links.size() == 1 && !rec.links[0].second, "the link-lost edge fired");
+  CHECK(bus.queued() == 0, "and the queue is empty at the edge (%zu left)", bus.queued());
+  const size_t at_edge = ac.writes.size();
+  ac.responsive = true;
+  run(bus, 10000);
+  size_t sent = 0;
+  for (size_t i = at_edge; i < ac.writes.size(); i++)
+    sent += cls(ac.writes[i]) == 0x65;
+  CHECK(sent == 0, "nothing from before the loss goes out once the unit is back (%zu frames)", sent);
+  CHECK(rec.links.size() == 2 && rec.links[1].second, "the link came back");
+  // A frame queued after the edge is the user's new request and goes out as usual.
+  CHECK(bus.enqueue(f, n), "a new frame is queued");
+  run(bus, 2000);
+  sent = 0;
+  for (size_t i = at_edge; i < ac.writes.size(); i++)
+    sent += cls(ac.writes[i]) == 0x65;
+  CHECK(sent == 1 && bus.queued() == 0, "and sent once (%zu)", sent);
+}
+
 // The mainboard skips one status reply now and then and answers the next poll. That is not a
 // timeout of the link: it is counted apart, and nothing else moves.
 static void test_skipped_reply() {
@@ -1182,6 +1220,7 @@ int main() {
   test_boot_and_cycle();
   test_queue();
   test_link_loss_and_recovery();
+  test_queue_dropped_on_link_loss();
   test_skipped_reply();
   test_correlation_and_checksum();
   test_boot_retries();

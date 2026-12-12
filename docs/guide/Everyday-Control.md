@@ -69,8 +69,9 @@ Keep whichever you use. The others can be removed from the YAML
   `Failed commands` rises ([confirm and retry](Entities-and-Diagnostics#confirm-and-retry)).
 - Commands need a unit that answers. Right after boot, before the first status has arrived,
   and while the unit is not answering, a command is refused and the entity keeps its state.
-- A unit that is off ignores everything except power. A fan change made while it is off is
-  not applied.
+- A unit that is off takes power and a setpoint and ignores the rest. A fan change made while
+  it is off is not applied. "Off at 24" in one call (a scene, or `climate.set_temperature` with
+  `hvac_mode: off`) switches the unit off and then sends the 24.
 - Horizontal swing is not offered by default. Most of these units have no motor for it
   ([option](ESPHome-Build#capability-gating)).
 - Outdoor and coil temperature read "unknown" for a while after a power cut

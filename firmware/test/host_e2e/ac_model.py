@@ -206,6 +206,10 @@ class Unit(VirtualAC):
         if b18 & 0x0C == 0x0C:
             self.power = True
         if not self.power:
+            # An off unit takes the setpoint of a combined frame and nothing else of it: seen on a
+            # unit in heat, 2026-12-11 (issue 263).
+            if f[19] & 1 and CMD_MODE.get(b18 >> 4) in ("cool", "heat"):
+                self.setpoint = (f[19] - 1) // 2
             return
         self.mode = CMD_MODE.get(b18 >> 4, self.mode)
         if f[19] & 1 and self.mode in ("cool", "heat"):
