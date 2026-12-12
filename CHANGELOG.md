@@ -26,6 +26,15 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
   Until now both went through whole Celsius, so 13 of the 30 values from 61 to 90 °F could not be
   set from Home Assistant (62 °F went out as 63) and showed one degree off. Celsius panels are
   unchanged.
+- `wifi_setup_mode` validation:
+  - A `timeout` that is not shorter than `api: reboot_timeout` (15 min by default) is refused.
+    Until now `timeout: 30min` validated and the hotspot closed after about 15 min, when the API
+    restarted the node because no client could reach it.
+  - Only a hidden first network switches off setup mode on demand, since only that one is
+    connected to without a scan. A later hidden network no longer turns it off.
+  - A first network given by BSSID alone validates with a warning (setup mode on demand is off,
+    since it cannot be put back as a name and a password) instead of failing in code generation
+    with a `KeyError`.
 - New entities in `packages/hisense-ac.yaml`: Fault detail (text sensor, diagnostic), Protection
   active (binary sensor) and Fault over temperature (the existing `fault_over_temp` option,
   disabled in Home Assistant by default like the other per-bit faults). Fault detail says which
