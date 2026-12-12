@@ -35,6 +35,11 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
   - A first network given by BSSID alone validates with a warning (setup mode on demand is off,
     since it cannot be put back as a name and a password) instead of failing in code generation
     with a `KeyError`.
+- Fix, bus: a ProductType poll that goes unanswered is asked again after 1, 2, 4, then every 8
+  cycles. A unit that never answered it, or answered with a frame that did not parse, was asked
+  every cycle: one reply timeout a second, cycles stretched to about 1.4 s, and the status reply
+  the mainboard skips now and then counted as a timeout. A unit that answers is still asked once
+  per bring-up.
 - New entities in `packages/hisense-ac.yaml`: Fault detail (text sensor, diagnostic), Protection
   active (binary sensor) and Fault over temperature (the existing `fault_over_temp` option,
   disabled in Home Assistant by default like the other per-bit faults). Fault detail says which

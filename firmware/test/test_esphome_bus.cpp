@@ -97,6 +97,7 @@ class SimAC : public H::BusIO {
   int skip_status_every = 0;          // leaves every Nth status poll unanswered, as the mainboard does
   int status_polls_seen = 0;
   bool deaf_to_devtype = false;     // hears everything except the 0x0A probe
+  bool deaf_to_product = false;     // never answers the ProductType poll (0x66 subtype 0x40)
   int corrupt_devtype_left = 0;     // this many DevType replies arrive with one flipped bit in byte 17
   bool corrupt_link_reply = false;  // every 0x1E reply arrives with one flipped bit in its checksum
   // Time of the last byte of the newest reply queued, to tell whether a write overlaps a reply.
@@ -171,6 +172,8 @@ class SimAC : public H::BusIO {
         f[25] ^= 0x01;
       queue_(f, at);
     } else if (cls == 0x66 && req[14] == 0x40) {
+      if (deaf_to_product)
+        return;
       auto f = ac_frame(64, 0x66, 0x40);
       f[18] = 0x80;  // cool_heat
       uint16_t s = H::checksum_range(f.data(), 2, f.size() - 4);
@@ -773,6 +776,36 @@ static void test_accessors_and_corners() {
     polls += cls(w) == 0x66 && w.bytes[14] == 0x40 ? 1 : 0;
   CHECK(polls == 1, "still one ProductType poll after 130 s (%zu)", polls);
   CHECK(rec.features == 1 && rec.timeouts == 0, "answered once");
+  {
+    // A unit that never answers ProductType is asked again after 1, 2, 4, then every 8 cycles.
+    // Asked every cycle, each poll cost a reply window (about 1.4 s cycles) and a timeout, and
+    // the status reply the mainboard skips now and then counted as a timeout.
+    SimAC mute;
+    mute.deaf_to_product = true;
+    Recorder r2;
+    H::BusScheduler b2;
+    b2.setup(&mute, &r2, true);
+    auto asked = [&mute]() {
+      size_t n = 0;
+      for (auto &w : mute.writes)
+        n += cls(w) == 0x66 && w.bytes[14] == 0x40 ? 1 : 0;
+      return n;
+    };
+    run(b2, 60000);
+    H::AcFeatures none;
+    const size_t first = asked();
+    CHECK(first >= 7 && first <= 10 && !b2.features(&none) && r2.timeouts == (int) first,
+          "a unit that never answers ProductType: asked %zu times in 60 s, not every cycle (%d timeouts)", first,
+          r2.timeouts);
+    // A bring-up starts the backoff again: asked within the first cycles after a link loss.
+    mute.responsive = false;
+    run(b2, 15000);
+    const size_t before = asked();
+    mute.responsive = true;
+    run(b2, 4000);
+    CHECK(r2.links.size() == 2 && asked() > before, "and again soon after a link loss (%zu, %zu edges)",
+          asked() - before, r2.links.size());
+  }
   {
     // 00 00 in a whole DevType reply is "not linked yet" to the stock module: the handshake is
     // answered, the pair is not adopted, the seeded 01 01 stays.

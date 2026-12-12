@@ -266,6 +266,8 @@ void BusScheduler::start_step_(uint32_t now) {
         this->heard_ac_ = false;
         // A new handshake gets a new ProductType poll, like the stock module's bring-up.
         this->features_.valid = false;
+        this->product_skip_ = 0;
+        this->product_backoff_ = 0;
       }
       this->begin_transaction_(LINK_INIT_0A, LINK_INIT_0A_LEN, CLASS_DEVTYPE, &BusScheduler::recover_done_, now);
       return;
@@ -310,6 +312,17 @@ void BusScheduler::start_step_(uint32_t now) {
         this->product_done_(0, now);
         return;
       }
+      // Unanswered before: wait out the backoff (BUS_PRODUCT_BACKOFF_MAX).
+      if (this->product_skip_ > 0) {
+        this->product_skip_--;
+        this->product_done_(0, now);
+        return;
+      }
+      this->product_backoff_ = this->product_backoff_ == 0 ? 1
+                               : this->product_backoff_ >= BUS_PRODUCT_BACKOFF_MAX / 2
+                                   ? BUS_PRODUCT_BACKOFF_MAX
+                                   : static_cast<uint8_t>(this->product_backoff_ * 2);
+      this->product_skip_ = this->product_backoff_;
       uint8_t f[STATUS_REQUEST_LEN];
       const size_t n = build_producttype_request(f, sizeof(f));
       this->begin_transaction_(f, n, CLASS_STATUS, &BusScheduler::product_done_, now);
