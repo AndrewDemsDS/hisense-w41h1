@@ -473,15 +473,14 @@ async def climate_values(ctx):
     r.check("Target temperature refused" in node.log_text(), "the refusal is logged")
     await act_and_expect(ctx, node, "mode dry", lambda: cc(mode=Mode.DRY), combined_frame("dry", 26, vswing=True),
                          lambda: c().mode == Mode.DRY)
-    await act_and_expect(ctx, node, "fan low in dry: the frame carries no fan (byte 16 = 01)",
-                         lambda: cc(fan_mode=Fan.LOW), combined_frame("dry", 26, vswing=True))
+    await act_and_expect(ctx, node, "fan low in dry, which the wire cannot carry", lambda: cc(fan_mode=Fan.LOW), None)
+    r.equal(c().fan_mode, Fan.HIGH, "and the fan shown stays high")
+    r.check("Fan change refused: the unit takes no fan speed in dry" in node.log_text(), "the refusal is logged")
 
     await asyncio.sleep(5.5)
     r.equal((c().mode, c().swing_mode), (Mode.DRY, Swing.VERTICAL),
             "after the hold-off the entity agrees with the unit: dry, vertical swing")
-    # PINNED, and it looks wrong: the request is acknowledged, nothing on the wire carries it, and
-    # the entity goes back about four seconds later. A target in auto is refused for that reason.
-    r.equal(c().fan_mode, Fan.HIGH, "the fan asked for in dry was shown for the hold-off and is back on high")
+    r.equal(c().fan_mode, Fan.HIGH, "the fan is still high")
     await expect_counters(ctx, node, {"command_retries": 0, "failed_commands": 0, "unanswered_commands": 0},
                           "no retries, no failed command")
 

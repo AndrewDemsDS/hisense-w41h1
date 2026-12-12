@@ -54,6 +54,7 @@ static constexpr uint8_t CLIMATE_REFUSED_MODE = 0x02;       // not a mode of thi
 static constexpr uint8_t CLIMATE_REFUSED_SETPOINT = 0x04;   // the unit only takes one in cool and heat
 static constexpr uint8_t CLIMATE_REFUSED_FAN = 0x08;        // turbo, quiet or sleep holds the fan
 static constexpr uint8_t CLIMATE_REFUSED_PRESET = 0x10;     // not a preset this unit offers
+static constexpr uint8_t CLIMATE_REFUSED_FAN_DRY = 0x20;    // dry carries no fan speed on the wire
 
 // What to send for a request, and what the entity shows once it has been sent.
 struct ClimatePlan {
@@ -171,6 +172,13 @@ inline ClimatePlan climate_plan(const ClimateRequest &rq, const ClimateContext &
     wanted = fan_custom_index(rq.custom_fan);
   } else if (rq.has_fan) {
     wanted = climate_fan_to_index(rq.fan);
+  }
+  // Dry carries no fan speed on the wire (build_command leaves byte 16 at 01), so a speed asked
+  // for in dry would show for the hold-off and then go back. p.cmd.mode is the mode the frame
+  // will carry: the one this call asks for, else the shadow's.
+  if (wanted >= 0 && p.cmd.mode == MODE_DRY) {
+    p.refused |= CLIMATE_REFUSED_FAN_DRY;
+    wanted = -1;
   }
   // A mode that owns the fan (turbo, quiet, sleep) overwrites any other speed about a second
   // later. Refuse instead of acknowledging a change that undoes itself, and keep showing the
