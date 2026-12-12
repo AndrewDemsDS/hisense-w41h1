@@ -110,8 +110,8 @@ static void test_plan_power() {
   H::ClimateContext f_panel = running();
   f_panel.panel_f = true;
   p = H::climate_plan(off, f_panel);
-  CHECK(p.send_combined && p.target_c == 28 && p.cmd.fahrenheit && p.cmd.setpoint == 82,
-        "an F panel gets the setpoint in F");
+  CHECK(p.send_combined && p.cmd.fahrenheit && p.cmd.setpoint == 82 && p.target_c == (82.0f - 32.0f) * 5.0f / 9.0f,
+        "an F panel gets the setpoint in F, and the entity shows that F step");
 
   H::ClimateContext boot;  // no status frame yet
   p = H::climate_plan(off, boot);
@@ -198,6 +198,24 @@ static void test_plan_setpoint() {
   rq.target_c = 25;
   p = H::climate_plan(rq, c);
   CHECK(p.cmd.fahrenheit && p.cmd.setpoint == 77 && p.target_c == 25, "F panel: the frame carries 77 F, shown as 25 C");
+  // Home Assistant sends an F user's choice as Celsius with a fraction (62 F is 16.67 C). Rounded to
+  // whole Celsius first, 13 of the 30 values came out one degree off. Every F value goes out as
+  // itself, and is shown as the Celsius value that converts back to it.
+  int off_by = 0;
+  for (int f = H::SETPOINT_MIN_F; f <= H::SETPOINT_MAX_F; f++) {
+    rq.target_c = (f - 32) * 5.0f / 9.0f;
+    p = H::climate_plan(rq, c);
+    if (!(p.cmd.fahrenheit && p.cmd.setpoint == f && lroundf(p.target_c * 9.0f / 5.0f + 32.0f) == f))
+      off_by++;
+  }
+  CHECK(off_by == 0, "F panel: all 30 values from 61 to 90 F go out as asked (%d do not)", off_by);
+  rq.target_c = 10;
+  p = H::climate_plan(rq, c);
+  CHECK(p.cmd.setpoint == H::SETPOINT_MIN_F, "F panel, below the range: 61 F");
+  rq.target_c = 40;
+  p = H::climate_plan(rq, c);
+  CHECK(p.cmd.setpoint == H::SETPOINT_MAX_F, "F panel, above the range: 90 F");
+  c.panel_f = false;
 
   // The unit keeps its own setpoint outside cool and heat.
   for (int mode = 0; mode <= H::MODE_AUTO; mode++) {
@@ -395,6 +413,21 @@ static void test_view() {
   H::ClimateView v = H::climate_view_from_status(st, false, false, ALL);
   CHECK(v.current_c == 23 && v.action == H::CLIMATE_ACTION_HEATING_VALUE, "telemetry: 23 C, heating");
   CHECK(v.controls && v.mode_known && v.mode == H::CLIMATE_MODE_HEAT_VALUE && v.target_c == 22, "heat at 22");
+  {
+    // An F panel: the target is the panel's own value in Celsius, not rounded to whole degrees, so
+    // Home Assistant shows the F value the panel shows.
+    int wrong = 0;
+    for (int f = H::SETPOINT_MIN_F; f <= H::SETPOINT_MAX_F; f++) {
+      H::AcState fs = st;
+      fs.temp_unit_f = true;
+      fs.setpoint_raw = static_cast<uint8_t>(f);
+      fs.setpoint_c = H::f_to_c(f);
+      const H::ClimateView fv = H::climate_view_from_status(fs, false, false, ALL);
+      if (lroundf(fv.target_c * 9.0f / 5.0f + 32.0f) != f)
+        wrong++;
+    }
+    CHECK(wrong == 0, "F panel: every value from 61 to 90 F is shown as itself (%d are not)", wrong);
+  }
   CHECK(v.swing == H::CLIMATE_SWING_VERTICAL_VALUE && v.fan_index == 4, "vertical swing, medium fan");
   CHECK(v.preset_known && v.preset == H::PRESET_ECO, "preset eco");
 
