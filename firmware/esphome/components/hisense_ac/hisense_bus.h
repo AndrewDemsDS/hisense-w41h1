@@ -86,6 +86,10 @@ static constexpr uint32_t BUS_CYCLE_MS = 1000;  // the vendor module paces at 0x
 static constexpr uint32_t BUS_BOOT_RETRY_MS = 500;
 static constexpr uint8_t BUS_BOOT_TRIES = 10;
 static constexpr uint8_t BUS_LINK_LOST_POLLS = 5;
+// A ProductType poll that goes unanswered is asked again after 1, 2, 4, then every 8 cycles: a
+// poll lost to noise comes back within seconds, and a unit that never answers it costs one reply
+// window every 8 s instead of every cycle.
+static constexpr uint8_t BUS_PRODUCT_BACKOFF_MAX = 8;
 static constexpr size_t BUS_TX_QUEUE_LEN = 8;
 
 // Bytes of wire time for `len` bytes at 9600 8N1 (10 bits each), rounded up.
@@ -205,6 +209,8 @@ class BusScheduler {
   // What the reply to the last command frame says (a CommandReply).
   uint8_t command_reply() const { return this->command_reply_; }
   uint32_t link_losses() const { return this->link_losses_; }
+  /// Frames dropped from the queue at a link-lost edge, never reported as answered or not.
+  uint32_t dropped_frames() const { return this->dropped_frames_; }
   bool faults(AcFaults *out) const;
   bool features(AcFeatures *out) const;
   size_t queued() const { return this->queue_len_; }
@@ -302,6 +308,10 @@ class BusScheduler {
   // in that same cycle, one more probe is owed, so that the device type is asked for again.
   bool handshake_owed_{false};
   bool heard_ac_{false};
+  // ProductType polls left unanswered back off: cycles to skip before the next, and the current
+  // wait, doubled after each miss up to BUS_PRODUCT_BACKOFF_MAX. Both cleared at a new bring-up.
+  uint8_t product_skip_{0};
+  uint8_t product_backoff_{0};
   uint8_t link_miss_{0};
   bool link_down_{false};
   SetupRequestTracker setup_{};
@@ -315,6 +325,7 @@ class BusScheduler {
   bool window_heard_{false};  // a byte arrived in the current reply window
   bool prev_cycle_missed_{false};
   uint32_t unanswered_commands_{0};
+  uint32_t dropped_frames_{0};
   uint32_t command_resends_{0};
   bool status_seen_{false};
   uint32_t link_losses_{0};

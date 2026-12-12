@@ -40,7 +40,8 @@ Setup mode ends in a restart, on whichever comes first:
 
 - the network entered in the portal has connected,
 - the gesture is repeated, at least 10 s after the first,
-- 10 minutes have passed (`wifi_setup_timeout`, a substitution, 30 s to 24 h). A network entered
+- 10 minutes have passed (`wifi_setup_timeout`, a substitution, 30 s to 24 h; past 15 min raise
+  `reboot_timeout` under `api:` as well, or the API restarts the node first). A network entered
   shortly before that still gets 90 s to connect.
 
 The node is off the network for that time. The A/C keeps running and keeps answering the remote.
@@ -64,7 +65,7 @@ only lights "77". The node keeps trying its network and is not restarted.
 
 ### What it cannot do
 
-- Open the hotspot on demand on a node built with `fast_connect: true`, a network marked
+- Open the hotspot on demand on a node built with `fast_connect: true`, a first network marked
   `hidden: true`, or an enterprise login. `esphome config` warns, and on the node the gesture and
   the button log why and change nothing. The shipped configuration sets none of these.
 - Open the hotspot twice in one boot. If the fallback already opened and closed earlier in the
