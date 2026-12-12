@@ -11,6 +11,12 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 ## Unreleased
 
+- Behaviour change, climate: a call that switches the unit off and carries a setpoint (a scene
+  that restores "off at 24", or `climate.set_temperature` with `hvac_mode: off`) now sends the
+  power-off frame and then the setpoint in a combined frame with no power bits. Until now the
+  setpoint was dropped without a log line and the next power-on came back at the old one. An off
+  unit takes a setpoint (seen on a unit 2026-12-11). Fan, swing and preset in such a call are
+  still dropped: nothing shows that an off unit takes them. Issue 263.
 - Behaviour change, bus: frames still in the transmit queue when the link is lost are dropped
   with the commands behind them. Until now the hub dropped the commands and logged them as not
   sent again, while up to eight queued frames stayed and went out once the unit answered again,

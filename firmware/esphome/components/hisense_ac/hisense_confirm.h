@@ -187,7 +187,8 @@ inline void intent_to_command(const CommandIntent &i, bool panel_f, AcCommand *c
 
 // Which of the fields a command asked for the unit can be expected to show. The rest is the unit's
 // own behaviour and must not be read as a lost command:
-//   - powered down, it ignores everything except power;
+//   - powered down, only power is checked: it takes a setpoint then (issue 263), but a status
+//     frame from an off unit is not trusted to show the rest;
 //   - turbo forces cool at 16 C on high fan, and the unit stays in cool afterwards;
 //   - it keeps its own setpoint outside cool and heat (auto measured 2026-10-09, dry and fan-only
 //     carry none on the wire, see setpoint_request_allowed);
