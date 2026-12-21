@@ -11,6 +11,8 @@ tag `vX.Y.Z`. Changes that are merged and not yet released sit under `## Unrelea
 
 ## Unreleased
 
+- Builds with ESPHome 2026.12.2 (was 2026.11.3).
+
 ## 2.2.1 - 2026-12-12
 
 - Builds with ESPHome 2026.11.3 (was 2026.11.2). No change to options or entities.
